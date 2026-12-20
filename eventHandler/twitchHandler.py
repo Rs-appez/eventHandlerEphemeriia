@@ -1,15 +1,14 @@
 import asyncio
 import json
 
+import httpx
 import requests
 from decouple import config
 from twitchAPI.eventsub.websocket import EventSubWebsocket
 from twitchAPI.helper import first
 from twitchAPI.object.eventsub import (
-    ChannelCheerEvent,
+    ChannelChatMessageEvent,
     ChannelFollowEvent,
-    ChannelSubscribeEvent,
-    ChannelSubscriptionMessageEvent,
 )
 from twitchAPI.twitch import Twitch
 from twitchAPI.type import AuthScope
@@ -17,6 +16,20 @@ from utils import write_log
 
 
 class TwitchHandler:
+    _client = None
+
+    @classmethod
+    async def get_client(cls):
+        if cls._client is None:
+            cls._client = httpx.AsyncClient(timeout=30.0, follow_redirects=True)
+        return cls._client
+
+    @classmethod
+    async def close_client(cls):
+        if cls._client is not None:
+            await cls._client.aclose()
+            cls._client = None
+
     def __init__(self):
         self.app_id = config("TWITCH_APP_ID")
         self.app_secret = config("TWITCH_APP_SECRET")
@@ -47,6 +60,22 @@ class TwitchHandler:
             f"{data.event.user_name} now follows {data.event.broadcaster_user_name}!"
         )
 
+    async def on_chat_message(self, data: ChannelChatMessageEvent):
+        text = data.event.message.text.strip().lower()
+        if not text.startswith("!smash") and not text.startswith("!pass"):
+            return
+
+        client = await self.get_client()
+        await client.post(
+            f"{self.backend_URL}/smashOrPass/api/vote/",
+            headers={"Authorization": self.token},
+            json={
+                "twitch_id": data.event.chatter_user_id,
+                "twitch_name": data.event.chatter_user_name,
+                "smash_or_pass": text == "!smash",
+            },
+        )
+
     async def run(self):
         print("Starting...")
         # create the api instance and get user auth either from storage or website
@@ -71,6 +100,10 @@ class TwitchHandler:
         eventsub = EventSubWebsocket(twitch)
         eventsub.start()
         await eventsub.listen_channel_follow_v2(user.id, user.id, self.on_follow)
+        await eventsub.listen_channel_chat_message(
+            user.id, user.id, self.on_chat_message
+        )
+
         try:
             await asyncio.Event().wait()
         except KeyboardInterrupt:

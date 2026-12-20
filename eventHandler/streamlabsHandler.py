@@ -1,8 +1,7 @@
-from decouple import config
-import requests
 import httpx
+import requests
 import socketio
-
+from decouple import config
 from utils import write_log
 
 
