@@ -1,18 +1,18 @@
-from twitchAPI.twitch import Twitch
-from twitchAPI.object.eventsub import (
-    ChannelFollowEvent,
-    ChannelSubscribeEvent,
-    ChannelCheerEvent,
-    ChannelSubscriptionMessageEvent,
-)
-from twitchAPI.eventsub.websocket import EventSubWebsocket
-from twitchAPI.helper import first
-from twitchAPI.type import AuthScope
-
-import requests
+import asyncio
 import json
 
+import requests
 from decouple import config
+from twitchAPI.eventsub.websocket import EventSubWebsocket
+from twitchAPI.helper import first
+from twitchAPI.object.eventsub import (
+    ChannelCheerEvent,
+    ChannelFollowEvent,
+    ChannelSubscribeEvent,
+    ChannelSubscriptionMessageEvent,
+)
+from twitchAPI.twitch import Twitch
+from twitchAPI.type import AuthScope
 from utils import write_log
 
 
@@ -47,116 +47,6 @@ class TwitchHandler:
             f"{data.event.user_name} now follows {data.event.broadcaster_user_name}!"
         )
 
-    async def on_subscription(self, data: ChannelSubscribeEvent):
-        # our event happend, lets do things with the data we got!
-        print(
-            f"\n{data.event.user_name} now subscribes to {data.event.broadcaster_user_name}!"
-        )
-        print(data.event)
-        write_log(
-            f"{data.event.user_name} now subscribes to {data.event.broadcaster_user_name}!"
-        )
-        write_log(f"Data : {data.subscription.id}")
-
-        match data.event.tier:
-            case "1000":
-                print("Tier 1")
-                tier = 1
-            case "2000":
-                print("Tier 2")
-                tier = 2
-            case "3000":
-                print("Tier 3")
-                tier = 3
-            case _:
-                print("Prime")
-                tier = 1
-
-        print("-" * 100)
-
-        res = requests.post(
-            f"{self.timer_URL}/sub/",
-            headers={"Authorization": self.token},
-            json={
-                "username": data.event.user_name,
-                "tier": tier,
-                "id": data.subscription.id,
-            },
-        )
-
-        print(res.json())
-
-    async def on_subscription_message(self, data: ChannelSubscriptionMessageEvent):
-        # our event happend, lets do things with the data we got!
-        print(
-            f"\n{data.event.user_name} now resubscribes to {data.event.broadcaster_user_name}!"
-        )
-        print(data.event)
-        write_log(
-            f"{data.event.user_name} now resubscribes to {data.event.broadcaster_user_name}!"
-        )
-
-        match data.event.tier:
-            case "1000":
-                print("Tier 1")
-                tier = 1
-            case "2000":
-                print("Tier 2")
-                tier = 2
-            case "3000":
-                print("Tier 3")
-                tier = 3
-            case _:
-                print("Prime")
-                tier = 1
-
-        print("-" * 100)
-
-        res = requests.post(
-            f"{self.timer_URL}/sub/",
-            headers={"Authorization": self.token},
-            json={
-                "username": data.event.user_name,
-                "tier": tier,
-                "id": data.subscription.id,
-            },
-        )
-
-        print(res.json())
-
-    async def on_cheer(self, data: ChannelCheerEvent):
-        # our event happend, lets do things with the data we got!
-        print(
-            f"\n{data.event.user_name} cheered {data.event.bits} bits to {data.event.broadcaster_user_name}!"
-        )
-        print(data.event)
-        print("-" * 100)
-        write_log(
-            f"{data.event.user_name} cheered {data.event.bits} bits to {data.event.broadcaster_user_name}!"
-        )
-
-        res = requests.post(
-            f"{self.timer_URL}/bits/",
-            headers={"Authorization": self.token},
-            json={
-                "username": data.event.user_name,
-                "bits": data.event.bits,
-                "id": data.subscription.id,
-            },
-        )
-
-        # if the request is not successful, retry
-        if res.status_code != 200 and res.status_code != 400:
-            res = requests.post(
-                f"{self.backend_URL}/api/timer/bits/",
-                headers={"Authorization": self.token},
-                json={
-                    "username": data.event.user_name,
-                    "bits": data.event.bits,
-                    "id": data.subscription.id,
-                },
-            )
-
     async def run(self):
         print("Starting...")
         # create the api instance and get user auth either from storage or website
@@ -180,25 +70,11 @@ class TwitchHandler:
         # create eventsub websocket instance and start the client.
         eventsub = EventSubWebsocket(twitch)
         eventsub.start()
-        # subscribing to the desired eventsub hook for our user
-        # the given function (in this example on_follow) will be called every time this event is triggered
-        # the broadcaster is a moderator in their own channel by default so specifying both as the same works in this example
-        # We have to subscribe to the first topic within 10 seconds of eventsub.start() to not be disconnected.
         await eventsub.listen_channel_follow_v2(user.id, user.id, self.on_follow)
-        # await eventsub.listen_channel_subscribe(user.id, self.on_subscription)
-        # await eventsub.listen_channel_subscription_message(user.id, self.on_subscription_message)
-        # await eventsub.listen_channel_subscription_gift(user.id, self.on_subscription)
-        # await eventsub.listen_channel_cheer(user.id, self.on_cheer)
-
-        # eventsub will run in its own process
-        # so lets just wait for user input before shutting it all down again
         try:
-            while True:
-                pass
+            await asyncio.Event().wait()
         except KeyboardInterrupt:
             pass
         finally:
-            # stopping both eventsub as well as gracefully closing the connection to the API
             await eventsub.stop()
             await twitch.close()
-
