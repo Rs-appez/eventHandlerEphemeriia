@@ -65,6 +65,7 @@ class TwitchHandler:
         if not text.startswith("!smash") and not text.startswith("!pass"):
             return
 
+        smash = text.startswith("!smash")
         client = await self.get_client()
         await client.post(
             f"{self.backend_URL}/smashOrPass/api/vote/",
@@ -72,8 +73,11 @@ class TwitchHandler:
             json={
                 "twitch_id": data.event.chatter_user_id,
                 "twitch_name": data.event.chatter_user_name,
-                "smash_or_pass": text == "!smash",
+                "smash_or_pass": smash,
             },
+        )
+        write_log(
+            f"{data.event.chatter_user_name} voted {'SMASH' if smash else 'PASS'}!"
         )
 
     async def run(self):
